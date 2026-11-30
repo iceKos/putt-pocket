@@ -9,6 +9,7 @@ import { embedded, toPlatform } from '../docs/game-kit/naka-platform.client';
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = get<HTMLCanvasElement>('course');
+const unfinishedHoleScore = SHOT_LIMIT + 1;
 
 const playerName = (player: PlayerSnapshot) => player.profile?.username || PLAYER_NAMES[player.seat];
 
@@ -50,6 +51,17 @@ export async function startGame(platformSession: string | null, launchToken: str
   const waitingRoom = get('waiting-room');
   const standings = get('standings');
   const standingRows = get('standing-rows');
+  const scorecard = get<HTMLDetailsElement>('scorecard');
+  const scorecardHead = get('scorecard-head');
+  const scorecardRows = get('scorecard-rows');
+  COURSES.forEach((_, index) => {
+    const heading = document.createElement('th');
+    heading.scope = 'col';
+    heading.textContent = String(index + 1);
+    heading.setAttribute('aria-label', `Hole ${index + 1}`);
+    scorecardHead.append(heading);
+  });
+  get('scorecard-rule').textContent = `${unfinishedHoleScore} = hole unfinished at the stroke limit or when time ran out.`;
   const myScore = get('my-score');
   const scores = get('scores');
   const template = get<HTMLTemplateElement>('opponent-score');
@@ -183,6 +195,8 @@ export async function startGame(platformSession: string | null, launchToken: str
     result.hidden = true;
     turnover.hidden = true;
     standings.hidden = true;
+    scorecard.open = false;
+    get('result-exit-note').hidden = true;
     instructions.textContent = hint();
     instructions.hidden = false;
     replay.textContent = 'Play again';
@@ -248,7 +262,9 @@ export async function startGame(platformSession: string | null, launchToken: str
     else chip.removeAttribute('title');
     if (name.textContent !== label) name.textContent = label;
     name.hidden = !label || (!platformMatch && (room?.capacity ?? MIN_PLAYERS) === MIN_PLAYERS);
-    const scoreLabel = chip === myScore ? 'Your strokes' : `${label}'s strokes`;
+    const scoreLabel = player?.score != null
+      ? `${chip === myScore ? 'Your' : `${label}'s`} score for this hole${player.score === unfinishedHoleScore ? ' (unfinished)' : ''}`
+      : chip === myScore ? 'Your strokes' : `${label}'s strokes`;
     if (chip.getAttribute('aria-label') !== scoreLabel) chip.setAttribute('aria-label', scoreLabel);
     setPlayerIcon(chip.querySelector<HTMLElement>('.player-icon')!, color, player?.profile?.avatar);
   }
@@ -257,36 +273,68 @@ export async function startGame(platformSession: string | null, launchToken: str
     if (finished) return;
     finished = true;
     cancelAim();
+    clearWaterPenalty();
     const ranked = rankPlayers(state.players);
     const leaders = ranked.filter(({ rank }) => rank === 1);
-    const isLeader = leaders.some(({ player }) => player.seat === seat);
+    const mine = ranked.find(({ player }) => player.seat === seat);
     get('result-context').textContent = `${COURSES.length} holes · Final scores`;
-    get('result-title').textContent = !isLeader ? 'Round complete' : leaders.length > 1 ? 'Tie game!' : 'You win!';
-    get('result-score').textContent = 'Fewest total strokes wins';
-    standingRows.replaceChildren(...ranked.map(({ player, rank, score }) => {
+    get('result-title').textContent = 'Match complete';
+    const placement = mine?.player.forfeited ? 'Left match'
+      : mine?.rank === 1 && leaders.length > 1 ? 'Tied for 1st'
+      : mine?.rank === 1 ? 'You won!'
+      : `Your rank #${mine?.rank ?? '–'}`;
+    get('result-score').textContent = mine ? `${placement} · ${mine.score} total strokes` : 'Fewest total strokes wins';
+    const rows = ranked.map(({ player, rank, score }) => {
       const row = document.createElement('tr');
+      const isMe = player.seat === seat;
+      row.classList.toggle('standing-you', isMe);
       const rankCell = row.insertCell();
       rankCell.textContent = String(rank);
       const playerCell = row.insertCell();
       const heading = document.createElement('div');
       heading.className = 'standing-player';
-      heading.style.color = PLAYER_COLORS[player.seat];
       const icon = document.createElement('i');
       icon.className = 'player-icon';
       icon.setAttribute('aria-hidden', 'true');
       setPlayerIcon(icon, player.seat, player.profile?.avatar);
       const label = document.createElement('span');
-      label.textContent = `${playerName(player)}${player.seat === seat ? ' (you)' : ''}`;
+      label.textContent = playerName(player);
       heading.append(icon, label);
-      const detail = document.createElement('small');
-      detail.textContent = `${player.forfeited ? 'Left match · ' : ''}By hole ${player.scores.join(' · ')}`;
-      playerCell.append(heading, detail);
+      if (isMe) {
+        const badge = document.createElement('small');
+        badge.className = 'standing-badge';
+        badge.textContent = 'You';
+        heading.append(badge);
+      }
+      playerCell.append(heading);
+      if (player.forfeited) {
+        const status = document.createElement('small');
+        status.className = 'standing-status';
+        status.textContent = 'Left match';
+        playerCell.append(status);
+      }
       const scoreCell = row.insertCell();
       scoreCell.textContent = String(score);
+      return row;
+    });
+    standingRows.replaceChildren(...rows);
+    scorecardRows.replaceChildren(...ranked.map(({ player }) => {
+      const row = document.createElement('tr');
+      const heading = document.createElement('th');
+      heading.scope = 'row';
+      heading.textContent = playerName(player);
+      row.append(heading);
+      COURSES.forEach((_, index) => {
+        const score = player.scores[index];
+        const cell = row.insertCell();
+        cell.textContent = String(score ?? '–');
+        if (score === unfinishedHoleScore) cell.className = 'unfinished-score';
+      });
       return row;
     }));
     standings.hidden = false;
     replay.textContent = platformMatch ? 'Back to lobby' : 'Back to practice';
+    get('result-exit-note').hidden = !platformMatch;
     result.hidden = false;
     replay.focus({ preventScroll: true });
     if (platformMatch) toPlatform({ type: 'ended' });
@@ -352,6 +400,8 @@ export async function startGame(platformSession: string | null, launchToken: str
             `${playerName(p)} ${p.score} this hole · ${total(p.scores)} total`).join('  /  ');
         }
         const notice = state.phase !== 'playing' ? ''
+          : me.score === unfinishedHoleScore && !me.forfeited
+            ? `${me.strokes >= SHOT_LIMIT ? 'Stroke limit reached' : 'Time ran out'} · Hole unfinished · Score ${me.score}`
           : offline ? `${offline} ${offline === 1 ? 'player is' : 'players are'} reconnecting…`
           : me.score !== null ? 'Waiting for the other players to finish…'
           : strokes === 0 ? hint() : '';
@@ -422,7 +472,8 @@ export async function startGame(platformSession: string | null, launchToken: str
     finished = true;
     cancelAim();
     get('result-title').textContent = title;
-    get('result-score').textContent = sunk ? `${strokes} ${strokes === 1 ? 'stroke' : 'strokes'}` : '7 strokes';
+    get('result-score').textContent = sunk ? `${strokes} ${strokes === 1 ? 'stroke' : 'strokes'}`
+      : `Hole unfinished · Score ${unfinishedHoleScore}`;
     result.hidden = false;
     replay.focus();
   }

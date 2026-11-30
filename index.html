@@ -128,12 +128,23 @@
         <h2 id="result-title"></h2>
         <p id="result-score"></p>
         <div id="standings" hidden>
-          <table aria-label="Final standings">
-            <thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Total strokes</th></tr></thead>
+          <table aria-label="Final standings" class="ranking-table">
+            <thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Total</th></tr></thead>
             <tbody id="standing-rows"></tbody>
           </table>
+          <details id="scorecard">
+            <summary>Scores by hole</summary>
+            <div class="scorecard-scroll" tabindex="0" role="region" aria-label="Scores by hole">
+              <table aria-label="Hole-by-hole scores">
+                <thead><tr id="scorecard-head"><th scope="col">Player</th></tr></thead>
+                <tbody id="scorecard-rows"></tbody>
+              </table>
+            </div>
+            <p id="scorecard-rule"></p>
+          </details>
         </div>
         <button id="replay" type="button">Play again</button>
+        <p id="result-exit-note" hidden>NAKA Lite shows its results before returning to the lobby.</p>
       </div>
     </section>
   </main>

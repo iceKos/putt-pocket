@@ -136,27 +136,46 @@ button:hover { background: #91fff2; }
 .secondary { background: #3b4a3f; color: #fffdf0; }
 .secondary:hover { background: #4d6050; }
 #standings {
-  width: min(390px, 100%); margin: 14px auto 0;
-  font-variant-numeric: tabular-nums; max-height: clamp(84px, calc(100dvh - 275px), 460px); overflow: auto;
+  width: 100%; min-height: 0; margin-top: 12px; overflow: auto;
+  font-variant-numeric: tabular-nums; overscroll-behavior: contain;
 }
 #standings table { width: 100%; border-collapse: separate; border-spacing: 0 4px; text-align: start; }
-#standings th { padding: 5px 7px; color: #d0dbca; font-size: 12px; }
-#standings th:first-child, #standings td:first-child { text-align: center; }
-#standings th:last-child, #standings td:last-child { text-align: end; }
-#standings td { background: #324037; padding: 7px; }
-#standings td:first-child { border-radius: 8px 0 0 8px; }
-#standings td:last-child { border-radius: 0 8px 8px 0; color: var(--yellow); font-size: 22px; font-weight: 800; }
-.standing-player { display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+#standings th { color: #d0dbca; font-size: 12px; }
+.ranking-table th, .ranking-table td { padding: 8px 12px; }
+.ranking-table th:first-child, .ranking-table td:first-child { text-align: center; width: 1%; }
+.ranking-table th:last-child, .ranking-table td:last-child { text-align: end; width: 1%; }
+.ranking-table th { position: sticky; z-index: 1; top: 0; background: #232e26; }
+.ranking-table td { background: #303d34; }
+.ranking-table td:first-child { border-radius: 10px 0 0 10px; }
+.ranking-table td:last-child { border-radius: 0 10px 10px 0; color: var(--yellow); font-size: 20px; }
+.ranking-table .standing-you td { background: #214b43; }
+.standing-player { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; overflow-wrap: anywhere; }
 .standing-player .player-icon { flex-shrink: 0; }
+.standing-player span { min-width: 0; }
+.standing-badge { border-radius: 20px; padding: 2px 7px; background: var(--cyan); color: var(--ink); font-size: 10px; }
+.standing-status { display: block; color: #d0dbca; margin-top: 3px; font-size: 11px; }
+#scorecard { margin: 8px 0 4px; border: 1px solid #d0dbca44; border-radius: 12px; text-align: start; }
+#scorecard summary { padding: 10px 12px; cursor: pointer; font-size: 13px; }
+.scorecard-scroll { overflow-x: auto; padding: 0 8px; }
+.scorecard-scroll th, .scorecard-scroll td { padding: 4px 6px; text-align: center; font-size: 12px; }
+.scorecard-scroll th:first-child { text-align: start; white-space: nowrap; }
+.unfinished-score { color: var(--yellow); }
+#scorecard-rule { padding: 4px 12px 10px; color: #d0dbca; font-size: 12px; }
 #result .result-card { max-width: 100%; }
-.platform-match #result { padding: clamp(10px, 3vmin, 24px); }
-.platform-match #result .result-card {
-  display: flex; flex-direction: column; align-items: center; min-height: 0; max-height: 100%;
-  padding: clamp(12px, 4vmin, 30px) clamp(12px, 5vw, 40px);
+#result:has(#standings:not([hidden])) {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding: clamp(10px, 3vmin, 24px);
 }
-.platform-match #standings { min-height: 0; max-height: none; }
-.platform-match #standings small { overflow-wrap: anywhere; }
-.platform-match #replay { flex: none; min-height: 44px; margin-top: 12px; }
+#result .result-card:has(#standings:not([hidden])) {
+  display: flex; flex-direction: column; align-items: center; min-height: 0; max-height: 100%; width: min(100%, 470px);
+  padding: clamp(12px, 3vmin, 24px) clamp(12px, 4vw, 26px);
+}
+#result .result-card:has(#standings:not([hidden])) h2 { font-size: clamp(27px, 5vmin, 40px); }
+#result .result-card:has(#standings:not([hidden])) #result-score {
+  width: 100%; border: 1px solid #43e6db50; border-radius: 12px; background: #192f2a;
+  color: #d7fff5; padding: 8px; font-size: 14px;
+}
+#replay { flex: none; min-height: 44px; margin-top: 12px; }
+#result-exit-note { margin-top: 8px; color: #d0dbca; font-size: 12px; }
 @media (max-width: 900px) {
   .platform-match .hud { grid-template-columns: 1fr auto; }
   .platform-match .timer { justify-self: end; }
@@ -193,7 +212,6 @@ button:hover { background: #91fff2; }
 #turnover h2 { font-size: clamp(24px, 5vw, 42px); }
 #turnover-scores { font-size: 14px; line-height: 1.6; }
 #turnover-count { color: var(--yellow); margin-top: 10px; }
-#standings small { display: block; color: #d0dbca; margin-top: 3px; font-size: 11px; }
 @media (max-width: 455px) {
   .course-info { top: calc(max(env(safe-area-inset-top), 12px) + 48px); }
   .course-info .pill, #practice-hole, .room-tools button, .room-tools .pill { padding-inline: 7px; font-size: 11px; }
