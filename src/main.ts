@@ -38,6 +38,7 @@ export async function startGame(platformSession: string | null, launchToken: str
   const stroke = get('stroke');
   const power = get('power');
   const instructions = get('instructions');
+  const waterPenalty = get('water-penalty');
   const result = get('result');
   const replay = get<HTMLButtonElement>('replay');
   const lobby = get<HTMLDialogElement>('lobby');
@@ -98,6 +99,16 @@ export async function startGame(platformSession: string | null, launchToken: str
   let accumulator = 0;
   let displayedBall: Point = { ...ball };
   const displayedOpponents = new Map<Seat, Point & { seat: Seat }>();
+
+  function showWaterPenalty(now: number, count = 1) {
+    waterPenalty.textContent = `Ball in water · +${count} penalty ${count === 1 ? 'stroke' : 'strokes'}`;
+    noticeUntil = now + 3200;
+  }
+
+  function clearWaterPenalty() {
+    waterPenalty.textContent = '';
+    noticeUntil = 0;
+  }
   const ready = () => !lobby.open && !connecting && !finished && !ball.sunk && !moving(ball)
     && (!room || (connected && room.phase === 'playing' && performance.now() >= pendingShotUntil
       && room.players.find((p) => p.seat === seat)?.score === null));
@@ -150,7 +161,7 @@ export async function startGame(platformSession: string | null, launchToken: str
       country.replaceChildren(thai, ' · Thailand');
     } else country.textContent = COURSES[hole].country;
     waterDrops = 0;
-    noticeUntil = 0;
+    clearWaterPenalty();
     sinkTime = null;
     displayedOpponents.clear();
     cancelAim();
@@ -313,7 +324,7 @@ export async function startGame(platformSession: string | null, launchToken: str
       connecting = false;
       connected = true;
       receivedAt = performance.now();
-      if (me.waterDrops > waterDrops && previous && !newHole) noticeUntil = receivedAt + 2400;
+      if (me.waterDrops > waterDrops && previous && !newHole) showWaterPenalty(receivedAt, me.waterDrops - waterDrops);
       waterDrops = me.waterDrops;
       if (!me.ball.sunk) sinkTime = null;
       else sinkTime ??= receivedAt;
@@ -338,7 +349,6 @@ export async function startGame(platformSession: string | null, launchToken: str
             `${playerName(p)} ${p.score} this hole · ${total(p.scores)} total`).join('  /  ');
         }
         const notice = state.phase !== 'playing' ? ''
-          : receivedAt < noticeUntil ? 'Splash! +1 stroke.'
           : offline ? `${offline} ${offline === 1 ? 'player is' : 'players are'} reconnecting…`
           : me.score !== null ? 'Waiting for the other players to finish…'
           : strokes === 0 ? hint() : '';
@@ -395,7 +405,7 @@ export async function startGame(platformSession: string | null, launchToken: str
     if (timer.textContent !== time) timer.textContent = time;
     timer.classList.toggle('urgent', seconds < 11);
     const scoreText = String(room?.players.find((p) => p.seat === seat)?.score ?? strokes);
-    const strokeText = String(Math.min(strokes + 1, SHOT_LIMIT));
+    const strokeText = String(Math.min(strokes, SHOT_LIMIT));
     const shotPower = String(Math.round((aim?.power ?? 0) * 100));
     if (score.textContent !== scoreText) score.textContent = scoreText;
     if (stroke.textContent !== strokeText) stroke.textContent = strokeText;
@@ -528,9 +538,7 @@ export async function startGame(platformSession: string | null, launchToken: str
           if (splash) {
             cue('splash', splash, seat);
             strokes++;
-            instructions.textContent = 'Splash! +1 stroke.';
-            instructions.hidden = false;
-            noticeUntil = now + 2400;
+            showWaterPenalty(now);
           }
           accumulator -= STEP;
         }
@@ -546,10 +554,7 @@ export async function startGame(platformSession: string | null, launchToken: str
         }
       }
     }
-    if (!room && noticeUntil > 0 && now >= noticeUntil) {
-      noticeUntil = 0;
-      instructions.hidden = true;
-    }
+    if (noticeUntil > 0 && now >= noticeUntil) clearWaterPenalty();
     const blend = 1 - Math.exp(-(now - last) / 33);
     last = now;
     hud(seconds);
