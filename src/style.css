@@ -149,6 +149,14 @@ button:hover { background: #91fff2; }
 .standing-player { display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
 .standing-player .player-icon { flex-shrink: 0; }
 #result .result-card { max-width: 100%; }
+.platform-match #result { padding: clamp(10px, 3vmin, 24px); }
+.platform-match #result .result-card {
+  display: flex; flex-direction: column; align-items: center; min-height: 0; max-height: 100%;
+  padding: clamp(12px, 4vmin, 30px) clamp(12px, 5vw, 40px);
+}
+.platform-match #standings { min-height: 0; max-height: none; }
+.platform-match #standings small { overflow-wrap: anywhere; }
+.platform-match #replay { flex: none; min-height: 44px; margin-top: 12px; }
 @media (max-width: 900px) {
   .platform-match .hud { grid-template-columns: 1fr auto; }
   .platform-match .timer { justify-self: end; }

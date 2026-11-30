@@ -22,6 +22,13 @@ export function makeRoomClient(platformSession: string | null, events: {
   let retry: ReturnType<typeof setTimeout> | undefined;
   let retryDelay = 300;
   let connectTimeout: ReturnType<typeof setTimeout> | undefined;
+  let platformFinished = false;
+
+  function update(room: RoomSnapshot, seat: Seat) {
+    if (platformFinished) return;
+    platformFinished = platformSession !== null && room.phase === 'finished';
+    events.update(room, seat);
+  }
 
   function send(command: RoomCommand): boolean {
     if (socket?.readyState !== WebSocket.OPEN) return false;
@@ -58,22 +65,23 @@ export function makeRoomClient(platformSession: string | null, events: {
       if (message.type === 'error') {
         if (message.fatal) {
           clear();
-          events.ended(message.message);
+          if (!platformFinished) events.ended(message.message);
         }
       } else if (message.type === 'joined') {
         clearTimeout(connectTimeout);
         retryDelay = 300;
         session = { code: message.code, token: message.token, seat: message.seat };
         try { sessionStorage.setItem(storageKey, JSON.stringify(session)); } catch { /* The match still works live. */ }
-        events.update(message.room, session.seat);
+        update(message.room, session.seat);
       } else if (session) {
-        events.update(message.room, session.seat);
+        update(message.room, session.seat);
       }
     });
     connection.addEventListener('close', (event) => {
       if (socket !== connection) return;
       clearTimeout(connectTimeout);
       socket = null;
+      if (platformFinished) return;
       if (event.code === 4001) {
         clear();
         events.ended('This seat was opened in another tab.');

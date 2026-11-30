@@ -94,6 +94,7 @@ export async function startGame(platformSession: string | null, launchToken: str
   let seat: Seat = 0;
   let connected = false;
   let connecting = false;
+  let leavingPlatform = false;
   let receivedAt = 0;
   let pendingShotUntil = 0;
   let accumulator = 0;
@@ -189,9 +190,11 @@ export async function startGame(platformSession: string | null, launchToken: str
   }
 
   function returnToPractice() {
+    if (leavingPlatform) return;
     client.leave();
     if (platformMatch) {
       if (embedded) {
+        leavingPlatform = true;
         connecting = true;
         cancelAim();
         toPlatform({ type: 'leave' });
@@ -285,8 +288,8 @@ export async function startGame(platformSession: string | null, launchToken: str
     standings.hidden = false;
     replay.textContent = platformMatch ? 'Back to lobby' : 'Back to practice';
     result.hidden = false;
-    replay.focus();
-    if (platformMatch) toPlatform({ type: 'ended', ...(leaders.length === 1 ? { won: isLeader } : {}) });
+    replay.focus({ preventScroll: true });
+    if (platformMatch) toPlatform({ type: 'ended' });
   }
 
   const client = makeRoomClient(platformSession, {
@@ -505,7 +508,7 @@ export async function startGame(platformSession: string | null, launchToken: str
   });
 
   replay.addEventListener('click', () => {
-    if (room) returnToPractice();
+    if (platformMatch || room) returnToPractice();
     else {
       resetPractice();
       canvas.focus({ preventScroll: true });
