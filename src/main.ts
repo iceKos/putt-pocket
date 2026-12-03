@@ -61,7 +61,7 @@ export async function startGame(platformSession: string | null, launchToken: str
     heading.setAttribute('aria-label', `Hole ${index + 1}`);
     scorecardHead.append(heading);
   });
-  get('scorecard-rule').textContent = `${unfinishedHoleScore} = hole unfinished at the stroke limit or when time ran out.`;
+  get('scorecard-rule').textContent = `${unfinishedHoleScore} = stroke limit or time ran out. – = no score after leaving the match.`;
   const myScore = get('my-score');
   const scores = get('scores');
   const template = get<HTMLTemplateElement>('opponent-score');
@@ -248,7 +248,7 @@ export async function startGame(platformSession: string | null, launchToken: str
       chip.hidden = !player;
       if (!player) return;
       const text = chip.querySelector<HTMLElement>('.score-value')!;
-      const value = String(player.score ?? player.strokes);
+      const value = String(player.score ?? (player.forfeited ? '–' : player.strokes));
       if (text.textContent !== value) text.textContent = value;
       updatePlayerScore(chip, player.seat, player);
     });
@@ -262,7 +262,7 @@ export async function startGame(platformSession: string | null, launchToken: str
     else chip.removeAttribute('title');
     if (name.textContent !== label) name.textContent = label;
     name.hidden = !label || (!platformMatch && (room?.capacity ?? MIN_PLAYERS) === MIN_PLAYERS);
-    const scoreLabel = player?.score != null
+    const scoreLabel = player?.forfeited ? `${label} left the match` : player?.score != null
       ? `${chip === myScore ? 'Your' : `${label}'s`} score for this hole${player.score === unfinishedHoleScore ? ' (unfinished)' : ''}`
       : chip === myScore ? 'Your strokes' : `${label}'s strokes`;
     if (chip.getAttribute('aria-label') !== scoreLabel) chip.setAttribute('aria-label', scoreLabel);
@@ -390,14 +390,15 @@ export async function startGame(platformSession: string | null, launchToken: str
           lobby.close();
           canvas.focus({ preventScroll: true });
         }
-        const offline = state.players.filter((player) => !player.connected && player.score === null).length;
+        const offline = state.players.filter((player) => !player.connected && !player.forfeited && player.score === null).length;
         turnover.hidden = state.phase !== 'between';
         if (state.phase === 'between') {
           const next = hole + 1;
           const nextLayout = state.layouts?.[next] ?? 0;
           get('turnover-title').textContent = `Next: ${COURSES[next].layouts[nextLayout].name} · ${LAYOUT_LABELS[nextLayout]}`;
-          get('turnover-scores').textContent = state.players.map((p) =>
-            `${playerName(p)} ${p.score} this hole · ${total(p.scores)} total`).join('  /  ');
+          get('turnover-scores').textContent = state.players.map((p) => p.forfeited && p.score === null
+            ? `${playerName(p)} · Left match · ${total(p.scores)} total`
+            : `${playerName(p)} ${p.score} this hole · ${total(p.scores)} total`).join('  /  ');
         }
         const notice = state.phase !== 'playing' ? ''
           : me.score === unfinishedHoleScore && !me.forfeited

@@ -26,13 +26,13 @@ export type PlayerSnapshot = {
 export function rankPlayers<T extends { scores: number[]; forfeited?: boolean }>(players: readonly T[]) {
   const totals = players.map((player) => ({
     player, score: player.scores.reduce((sum, strokes) => sum + strokes, 0),
-  })).sort((a, b) => Number(Boolean(a.player.forfeited)) - Number(Boolean(b.player.forfeited)) || a.score - b.score);
+  })).sort((a, b) => Number(Boolean(a.player.forfeited)) - Number(Boolean(b.player.forfeited))
+    || (a.player.forfeited ? 0 : a.score - b.score));
   let rank = 1;
   return totals.map((entry, index) => {
     const previous = totals[index - 1];
-    if (previous && (entry.score !== previous.score || !!entry.player.forfeited !== !!previous.player.forfeited)) {
-      rank = index + 1;
-    }
+    if (entry.player.forfeited) return { ...entry, rank: totals.length };
+    if (previous && entry.score !== previous.score) rank = index + 1;
     return { ...entry, rank };
   });
 }

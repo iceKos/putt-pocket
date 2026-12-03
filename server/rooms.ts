@@ -125,7 +125,6 @@ export function attachRooms() {
     } else if (room.phase !== 'finished') {
       player.forfeitedAt = Date.now();
       if (room.phase === 'playing' && player.score === null) {
-        player.score = SHOT_LIMIT + 1;
         player.ball.vx = player.ball.vz = 0;
       }
     }
@@ -314,7 +313,7 @@ export function attachRooms() {
       if (room.phase !== 'playing') continue;
       room.elapsedMs = Math.max(0, Math.min(COURSES[room.hole].seconds * 1000, now - room.startedAt));
       for (const player of room.players) {
-        if (player.score !== null) continue;
+        if (player.forfeitedAt !== undefined || player.score !== null) continue;
         if (now >= room.deadline) {
           player.score = SHOT_LIMIT + 1;
           player.ball.vx = player.ball.vz = 0;
@@ -333,8 +332,10 @@ export function attachRooms() {
         if (player.ball.sunk) player.score = player.strokes;
         else if (!moving(player.ball) && player.strokes >= SHOT_LIMIT) player.score = SHOT_LIMIT + 1;
       }
-      if (room.players.every((p) => p.score !== null)) {
-        for (const player of room.players) player.scores.push(player.score ?? SHOT_LIMIT + 1);
+      if (room.players.every((p) => p.forfeitedAt !== undefined || p.score !== null)) {
+        for (const player of room.players) {
+          if (player.score !== null) player.scores.push(player.score);
+        }
         if (room.hole === COURSES.length - 1) {
           room.phase = 'finished';
           room.deadline = now;
@@ -401,6 +402,6 @@ function beginHole(room: Room, now: number) {
     player.strokes = 0;
     player.waterDrops = 0;
     player.splash = null;
-    player.score = player.token ? null : SHOT_LIMIT + 1;
+    player.score = null;
   }
 }
