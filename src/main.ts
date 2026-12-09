@@ -403,8 +403,8 @@ export async function startGame(platformSession: string | null, launchToken: str
         const notice = state.phase !== 'playing' ? ''
           : me.score === unfinishedHoleScore && !me.forfeited
             ? `${me.strokes >= SHOT_LIMIT ? 'Stroke limit reached' : 'Time ran out'} · Hole unfinished · Score ${me.score}`
+          : me.score !== null ? 'Waiting for the other connected players to finish…'
           : offline ? `${offline} ${offline === 1 ? 'player is' : 'players are'} reconnecting…`
-          : me.score !== null ? 'Waiting for the other players to finish…'
           : strokes === 0 ? hint() : '';
         if (instructions.textContent !== notice) instructions.textContent = notice;
         instructions.hidden = !notice;

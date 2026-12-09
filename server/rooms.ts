@@ -40,6 +40,10 @@ type Room = {
 };
 type Membership = { room: Room; player: Player };
 
+function isConnected(player: Player) {
+  return player.socket?.readyState === WebSocket.OPEN;
+}
+
 function send(socket: WebSocket | null, message: RoomMessage | string) {
   if (!socket || socket.readyState !== WebSocket.OPEN) return;
   if (socket.bufferedAmount > 64_000) {
@@ -53,7 +57,7 @@ function snapshot(room: Room, now = performance.now()): RoomSnapshot {
   const players: PlayerSnapshot[] = room.players.map((p) => ({
     seat: p.seat, profile: p.profile, strokes: p.strokes, score: p.score,
     scores: p.scores, waterDrops: p.waterDrops, splash: p.splash,
-    ball: p.ball, connected: p.socket?.readyState === WebSocket.OPEN, forfeited: p.forfeitedAt !== undefined,
+    ball: p.ball, connected: isConnected(p), forfeited: p.forfeitedAt !== undefined,
   }));
   return {
     code: room.code, capacity: room.capacity, phase: room.phase, players, hole: room.hole, layouts: room.layouts, elapsedMs: room.elapsedMs,
@@ -156,7 +160,7 @@ export function attachRooms() {
         player.lie = { ...player.ball };
       }
       if (room.phase === 'waiting' && room.players.length === room.capacity
-        && room.players.every((p) => p.socket?.readyState === WebSocket.OPEN)) {
+        && room.players.every(isConnected)) {
         beginHole(room, performance.now());
       }
       if (previous && previous !== socket) previous.close(4001, 'Joined from another tab');
@@ -332,8 +336,15 @@ export function attachRooms() {
         if (player.ball.sunk) player.score = player.strokes;
         else if (!moving(player.ball) && player.strokes >= SHOT_LIMIT) player.score = SHOT_LIMIT + 1;
       }
-      if (room.players.every((p) => p.forfeitedAt !== undefined || p.score !== null)) {
+      // Wait for the regular deadline if the entire room disconnects mid-hole.
+      const hasConnectedPlayer = room.players.some(isConnected);
+      if (room.players.every((p) => p.forfeitedAt !== undefined || p.score !== null || (hasConnectedPlayer && !isConnected(p)))) {
         for (const player of room.players) {
+          // Preserve completed scores and apply the usual unfinished-hole score to missed holes.
+          if (player.score === null && player.forfeitedAt === undefined) {
+            player.score = SHOT_LIMIT + 1;
+            player.ball.vx = player.ball.vz = 0;
+          }
           if (player.score !== null) player.scores.push(player.score);
         }
         if (room.hole === COURSES.length - 1) {
