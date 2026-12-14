@@ -1,5 +1,5 @@
 import './style.css';
-import { COURSES, createBall, launch, LAYOUT_LABELS, moving, SHOT_LIMIT, STEP, stepPutt, BALL_RADIUS, type CourseLayout, type Point } from './golf';
+import { COURSES, createBall, launch, MAX_SPEED, LAYOUT_LABELS, moving, SHOT_LIMIT, STEP, stepPutt, BALL_RADIUS, type CourseLayout, type Point } from './golf';
 import { makeScene } from './scene';
 import { makeGolfAudio } from './audio';
 import type { Burst } from './fx';
@@ -140,9 +140,10 @@ export async function startGame(platformSession: string | null, launchToken: str
     }
   }
 
-  function cue(kind: Burst, point: Point, player: Seat) {
+  const speedRatio = (b: { vx: number; vz: number }) => Math.min(1, Math.hypot(b.vx, b.vz) / MAX_SPEED);
+  function cue(kind: Burst, point: Point, player: Seat, strength = 1) {
     scene.emit(kind, point, player);
-    audio.play(kind, player === seat);
+    audio.play(kind, player === seat, strength);
   }
 
   const total = (scores: number[]) => scores.reduce((sum, score) => sum + score, 0);
@@ -362,9 +363,9 @@ export async function startGame(platformSession: string | null, launchToken: str
         for (const player of state.players) {
           const before = previous.players.find((p) => p.seat === player.seat);
           if (!before) continue;
-          if ((player.ball.impacts ?? 0) > (before.ball.impacts ?? 0)) audio.play('bounce', player.seat === nextSeat);
+          if ((player.ball.impacts ?? 0) > (before.ball.impacts ?? 0)) cue('bounce', player.ball, player.seat, speedRatio(player.ball));
           if (player.waterDrops > before.waterDrops && player.splash) cue('splash', player.splash, player.seat);
-          else if (player.strokes > before.strokes) cue('putt', before.ball, player.seat);
+          else if (player.strokes > before.strokes) cue('putt', before.ball, player.seat, speedRatio(player.ball));
           if (player.ball.sunk && !before.ball.sunk) cue('cup', player.ball, player.seat);
         }
       }
@@ -488,7 +489,7 @@ export async function startGame(platformSession: string | null, launchToken: str
     if (room) {
       if (client.send({ type: 'shot', ...shot, stroke: strokes, hole })) {
         pendingShotUntil = now + 750;
-        audio.play('snap');
+        audio.play('snap', true, shot.power);
         scene.releaseSling(displayedBall, shot);
       }
       return;
@@ -496,9 +497,9 @@ export async function startGame(platformSession: string | null, launchToken: str
     if (deadline !== null && now >= deadline) return;
     deadline ??= now + COURSES[hole].seconds * 1000;
     lie = { x: ball.x, z: ball.z };
-    audio.play('snap');
+    audio.play('snap', true, shot.power);
     scene.releaseSling(displayedBall, shot);
-    cue('putt', ball, seat);
+    cue('putt', ball, seat, shot.power);
     strokes++;
     instructions.hidden = true;
     launch(ball, shot.angle, shot.power);
@@ -597,13 +598,13 @@ export async function startGame(platformSession: string | null, launchToken: str
           }
           accumulator -= STEP;
         }
-        if ((ball.impacts ?? 0) > priorImpacts) audio.play('bounce');
+        if ((ball.impacts ?? 0) > priorImpacts) cue('bounce', ball, seat, speedRatio(ball));
         if (ball.sunk) {
           if (sinkTime === null) {
             sinkTime = now;
             cue('cup', ball, seat);
           }
-          if (now - sinkTime > 480) finish(strokes === 1 ? 'Hole in one!' : 'Nicely putted!', true);
+          if (now - sinkTime > 950) finish(strokes === 1 ? 'Hole in one!' : 'Nicely putted!', true);
         } else if (strokes >= SHOT_LIMIT && !moving(ball)) {
           finish('Stroke limit', false);
         }
@@ -612,6 +613,7 @@ export async function startGame(platformSession: string | null, launchToken: str
     if (noticeUntil > 0 && now >= noticeUntil) clearWaterPenalty();
     const blend = 1 - Math.exp(-(now - last) / 33);
     last = now;
+    audio.roll((room ? inPlay : !finished) && moving(ball) ? speedRatio(ball) : 0);
     hud(seconds);
     if (room && moving(ball)) {
       displayedBall.x += (ball.x - displayedBall.x) * blend;

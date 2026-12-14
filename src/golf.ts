@@ -14,7 +14,7 @@ export const BALL_RADIUS = 0.195;
 export const CUP_RADIUS = 0.34;
 export const SHOT_LIMIT = 6;
 export const STEP = 1 / 120;
-const MAX_SPEED = 12.6;
+export const MAX_SPEED = 12.6;
 const FRICTION = 2.9;
 const BOUNCE = 0.83;
 

@@ -238,3 +238,51 @@ button:hover { background: #91fff2; }
 .sound-toggle svg { width: 21px; height: 21px; }
 .sound-toggle .sound-cross, .sound-toggle[aria-pressed="true"] .sound-waves { display: none; }
 .sound-toggle[aria-pressed="true"] .sound-cross { display: initial; }
+
+/* Keep the corners legible over snow, water and lantern light. */
+#game::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 54%, #05234132 100%);
+}
+.hud, .course-info, .controls { z-index: 1; }
+.pill, #practice-hole, #room-button, .sound-toggle, #instructions {
+  background: linear-gradient(#153c3ef7, #102933f7);
+  box-shadow: inset 0 1px 1px #ffffff45, 0 3px 0 #05222db0, 0 6px 12px #06283936;
+}
+.timer::before {
+  content: ""; width: .53em; height: .53em; border: .083em solid var(--cyan); border-radius: 50%;
+  background: linear-gradient(var(--cyan), var(--cyan)) 50% 27% / .06em .21em no-repeat,
+    linear-gradient(var(--cyan), var(--cyan)) 70% 54% / .17em .06em no-repeat;
+}
+.timer { gap: .27em; }
+.timer.urgent { background: #ae3039; color: white; }
+#room-button, #replay {
+  color: #35271a; background: linear-gradient(#ffe87b, #ffbf33);
+  box-shadow: inset 0 2px #fff2ad, 0 3px #be671d, 0 5px 10px #06283944;
+}
+#room-button:hover, #replay:hover { filter: brightness(1.12); }
+#room-button:active, #replay:active { transform: translateY(2px); }
+#course-country { color: #74ffe1; }
+.player-icon { box-shadow: inset -2px -3px 3px #05253344, 0 0 0 2px #ffffff30; }
+#power {
+  position: relative; background: #071d26; border-color: #517079;
+  --meter: linear-gradient(90deg, #4dfbd9, #96ef73 48%, #ffda49 75%, #ff773c);
+}
+#power::before {
+  width: 100%; background: var(--meter);
+  clip-path: inset(0 calc(100% - var(--power, 0%)) 0 0 round 10px);
+}
+#power::after {
+  content: ""; position: absolute; inset: 2px; border-radius: inherit;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), #071d2699 calc(10% - 2px) 10%);
+}
+#power:not([aria-valuenow="0"]) { border-color: #adffec; }
+#power[aria-valuenow="100"] { border-color: #ffcf46; box-shadow: 0 0 13px #ffac42; }
+@media (max-width: 375px) {
+  .timer::before { display: none; }
+  .stroke { gap: 6px; padding-inline: 8px; font-size: 12px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .result:not([hidden]) .result-card { animation: pop-in .34s cubic-bezier(.18,.95,.36,1.32); }
+  @keyframes pop-in { from { opacity: 0; transform: translateY(16px) scale(.9); } }
+}

@@ -15,14 +15,23 @@ const images = { jp, th, it, ch, es, eg, cn, kr, mx, no };
 const loader = new T.TextureLoader();
 const cloth = new T.PlaneGeometry(1, 1, 16, 1);
 const vertices = cloth.attributes.position;
-for (let i = 0; i < vertices.count; i++) {
-  const distanceFromPole = vertices.getX(i) + 0.5;
-  vertices.setZ(i, Math.sin(distanceFromPole * Math.PI * 2.5) * distanceFromPole * 0.047);
+const folds = new T.BufferAttribute(new Float32Array(vertices.count * 3), 3);
+cloth.setAttribute('color', folds);
+// The flags share one cloth geometry and only the current course is visible.
+export function flutterFlag(time: number) {
+  for (let i = 0; i < vertices.count; i++) {
+    const t = vertices.getX(i) + 0.5;
+    const wave = Math.sin(t * Math.PI * 2.5 - time * 3.8);
+    const light = 0.89 + 0.11 * Math.cos(t * Math.PI * 2.5 - time * 3.8);
+    folds.setXYZ(i, light, light, Math.min(1, light + 0.04));
+    vertices.setZ(i, wave * t * 0.095);
+    vertices.setY(i, (i < 17 ? 0.5 : -0.5) + t * wave * 0.045);
+  }
+  vertices.needsUpdate = folds.needsUpdate = true;
 }
-cloth.computeVertexNormals();
 
 export async function flyCountryFlag(group: T.Group, country: keyof typeof images, cup: Point) {
-  const flag = new T.Mesh(cloth, new T.MeshBasicMaterial({ side: T.DoubleSide, toneMapped: false }));
+  const flag = new T.Mesh(cloth, new T.MeshBasicMaterial({ side: T.DoubleSide, toneMapped: false, vertexColors: true }));
   flag.rotation.y = -0.17;
   flag.visible = false;
   group.add(flag);

@@ -1,12 +1,14 @@
 import * as T from 'three';
+import { accents, bevel, contact, edgeShadows, medallion, paint, stamps } from './craft';
+import { gardenIsland, makeAtmosphere } from './atmosphere';
 import { PLAYER_COLORS, SEATS, type Seat } from './room-protocol';
 import { ALPINE_ICE, ARENA_COLUMNS, ARENA_SAND, BALL_RADIUS, BRIDGE, BUMPERS, COURSES, CUP_RADIUS, FJORD_WIND,
   fjordWind, GATE, gateClearsBall, gateLift, groundHeight, HANOK_GATES, hanokGateLift, SHELTER_ROCKS,
   WALL_SWITCHBACKS, YUCATAN_CHUTE, type CourseLayout, type Point } from './golf';
 import { decorateCourse, decorateFloatingMarketPlayfield, decorateKyotoPond, decorateLoyKrathong, decorateSongkran,
   palettes } from './themes';
-import { golfBallMaterials, makeEffects, type Burst } from './fx';
-import { flyCountryFlag } from './flags';
+import { golfBallMaterials, makeEffects, makeWake, type Burst } from './fx';
+import { flyCountryFlag, flutterFlag } from './flags';
 import { decorateAlternate } from './alternate-scene';
 
 const geometry = {
@@ -15,7 +17,10 @@ const geometry = {
   dot: new T.CircleGeometry(1, 12).rotateX(-Math.PI / 2),
 };
 const matte = (color: number) => new T.MeshStandardMaterial({ color, roughness: 0.92 });
-const colors = { yellow: matte(0xffc62c), ink: matte(0x302a1a) };
+const gold = paint(0xffc14a, 'gold');
+const ivory = paint(0xfff6df, 'glaze');
+const cupLiner = new T.MeshStandardMaterial({ color: 0x263948, side: T.BackSide });
+const recess = new T.MeshBasicMaterial({ color: 0x141f2b });
 
 function mesh(parent: T.Object3D, shape: T.BufferGeometry, material: T.Material, x: number, y: number, z: number) {
   const item = new T.Mesh(shape, material);
@@ -27,7 +32,7 @@ function mesh(parent: T.Object3D, shape: T.BufferGeometry, material: T.Material,
 }
 
 function box(parent: T.Object3D, material: T.Material, x: number, y: number, z: number, width: number, height: number, depth: number) {
-  const item = mesh(parent, geometry.box, material, x, y, z);
+  const item = mesh(parent, bevel(width, height, depth), material, x, y, z);
   item.scale.set(width, height, depth);
   return item;
 }
@@ -121,6 +126,7 @@ function yucatanTerrace(group: T.Group) {
     box(group, i === 1 ? stone : cap, chute.x, 0.879 + i * 0.076, center,
       0.41 - i * 0.06, 0.074, chute.to - chute.from + 0.57 - i * 0.15);
   }
+  medallion(group, chute.x, 1.075, center, 0.21, 0x167455);
   const divider = chute.divider;
   for (let i = 0; i < 7; i++) {
     const length = (divider.to - divider.from) / 7;
@@ -142,7 +148,7 @@ function fjordWindMarkers(group: T.Group) {
   const gustShape = new T.ShapeGeometry(chevron).rotateX(-Math.PI / 2);
   const gustMarks = [-1.6, 0, 1.6].map((x) => mesh(group, gustShape, gustTint, x, 0.018, 1.52));
   gustMarks.forEach((mark) => { mark.castShadow = false; });
-  const snow = matte(0x9bbab8);
+  const snow = paint(0xe2fcff, 'glaze');
   const shield = matte(0x586e77);
   const width = FJORD_WIND.right - FJORD_WIND.left;
   const mid = (FJORD_WIND.left + FJORD_WIND.right) / 2;
@@ -153,10 +159,11 @@ function fjordWindMarkers(group: T.Group) {
     }
   }
   for (const [i, rock] of SHELTER_ROCKS.entries()) {
+    contact(group, rock.x, 0.013, rock.z, rock.radius * 1.44);
     const obstacle = mesh(group, new T.DodecahedronGeometry(1), shield, rock.x, 0.147, rock.z);
     obstacle.scale.set(rock.radius, 0.23 + i * 0.019, rock.radius);
-    const top = mesh(group, new T.DodecahedronGeometry(1), snow, rock.x - 0.05, 0.32 + i * 0.021, rock.z);
-    top.scale.set(rock.radius * 0.58, 0.071, rock.radius * 0.56);
+    const top = mesh(group, new T.DodecahedronGeometry(1), snow, rock.x - 0.05, 0.352 + i * 0.021, rock.z);
+    top.scale.set(rock.radius * 0.78, 0.095, rock.radius * 0.75);
   }
   const ribbons = [[-3.33, 2.8], [3.38, 2.8]].map(([x, z]) => {
     mesh(group, new T.CylinderGeometry(0.026, 0.032, 0.74, 8), snow, x, 0.385, z);
@@ -187,13 +194,22 @@ function fjordWindMarkers(group: T.Group) {
 function course(scene: T.Group, index: number) {
   const { layouts, flag } = COURSES[index];
   const palette = palettes[index];
-  const curb = matte(palette.curb);
-  const cap = matte(palette.trim);
+  const wood = [0, 1, 7].includes(index);
+  const accent = accents[index];
   function stripedTurf(color: number) {
-    const turf = matte(color);
+    const turf = matte(new T.Color(color).lerp(new T.Color(0x20b878), 0.54).getHex());
     turf.onBeforeCompile = (shader) => {
-      shader.vertexShader = 'varying float grassX;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ngrassX = position.x;');
-      shader.fragmentShader = 'varying float grassX;\n' + shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(0.88, 1.0, step(0.5, fract(grassX * 0.63)));');
+      shader.vertexShader = 'varying vec2 lawn;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+        lawn = (modelMatrix * vec4(transformed, 1.)).xz;
+        #include <project_vertex>
+      `);
+      shader.fragmentShader = 'varying vec2 lawn;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
+        #include <color_fragment>
+        vec2 cut = floor(vec2(lawn.x + lawn.y, lawn.x - lawn.y) * .83);
+        float grain = fract(52.982 * fract(dot(floor(lawn * 50.), vec2(.06711, .00584))));
+        diffuseColor.rgb *= .86 + .16 * mod(cut.x + cut.y, 2.) + .085 * grain;
+        diffuseColor.rgb *= mix(vec3(.76, .9, 1.), vec3(1.22, 1.1, .84), .5 - lawn.y * .1);
+      `);
     };
     return turf;
   }
@@ -224,24 +240,47 @@ function course(scene: T.Group, index: number) {
     const green = mesh(group, new T.ShapeGeometry(shape, 32), turfPaint, 0, 0, 0);
     green.rotation.x = -Math.PI / 2;
     green.castShadow = false;
-    mesh(group, new T.CylinderGeometry(CUP_RADIUS, CUP_RADIUS * 0.78, 0.025, 32), colors.ink, cup.x, -0.185, cup.z);
-    mesh(group, new T.TorusGeometry(CUP_RADIUS, 0.025, 7, 32), cap, cup.x, 0.006, cup.z).rotation.x = -Math.PI / 2;
+    mesh(group, new T.CylinderGeometry(CUP_RADIUS, CUP_RADIUS, 0.19, 48, 1, true),
+      cupLiner, cup.x, -0.094, cup.z).castShadow = false;
+    mesh(group, new T.CircleGeometry(CUP_RADIUS, 48).rotateX(-Math.PI / 2),
+      recess, cup.x, -0.18, cup.z).castShadow = false;
+    mesh(group, new T.TorusGeometry(CUP_RADIUS, 0.031, 9, 48), ivory, cup.x, 0.006, cup.z).rotation.x = -Math.PI / 2;
+    mesh(group, new T.TorusGeometry(CUP_RADIUS + 0.045, 0.014, 6, 48), gold, cup.x, 0.01, cup.z).rotation.x = -Math.PI / 2;
 
+    edgeShadows(group, outline.map((from, i) => ({ from, to: outline[(i + 1) % outline.length] })));
+    const pieces = walls.reduce((n, w) => n + Math.ceil(w.length / 1.2), 0);
+    const base = stamps(group, bevel(1, 0.5, 0.3), pieces, true, wood ? 'wood' : 'stone');
+    const cap = stamps(group, bevel(1, 0.14, 0.34), pieces, true, wood ? 'wood' : 'stone');
+    const trim = stamps(group, bevel(1, 0.06, 0.32), pieces * 2);
+    const pins = stamps(group, new T.CylinderGeometry(1, 1, 1, 12), pieces * 2 + outline.length * 3);
     for (const wall of walls) {
       const count = Math.ceil(wall.length / 1.2);
       const length = wall.length / count;
-      for (let index = 0; index < count; index++) {
-        const t = (index + 0.5) / count;
+      const angle = -Math.atan2(wall.dz, wall.dx);
+      for (let i = 0; i < count; i++) {
+        const t = (i + 0.5) / count;
         const x = wall.from.x + wall.dx * t - wall.nx * 0.15;
         const z = wall.from.z + wall.dz * t - wall.nz * 0.15;
-        const angle = -Math.atan2(wall.dz, wall.dx);
-        box(group, curb, x, -0.02, z, length - 0.014, 0.59, 0.306).rotation.y = angle;
-        box(group, cap, x, 0.26, z, length - 0.024, 0.11, 0.321).rotation.y = angle;
+        base(palette.curb, x, -0.051, z, length - 0.01, 0.535, 0.302, angle);
+        trim(accent, x, 0.17, z, length, 0.09, 0.313, angle);
+        trim(0xffca6b, x, 0.212, z, length, 0.028, 0.32, angle);
+        cap(palette.trim, x, 0.27, z, length - 0.018, 0.115, 0.34, angle);
+        if (length > 0.53) {
+          for (const sign of [-1, 1]) {
+            const offset = sign * (length / 2 - 0.104) / wall.length;
+            pins(palette.curb, x + offset * wall.dx, 0.329, z + offset * wall.dz, 0.032, 0.012, 0.032);
+          }
+        }
       }
     }
-    for (const corner of outline) {
-      const joint = mesh(group, new T.CylinderGeometry(0.162, 0.162, 0.612, 8), curb, corner.x, -0.019, corner.z);
-      joint.scale.set(0.92, 1, 0.92);
+    for (const [i, corner] of outline.entries()) {
+      const prev = walls[(i + walls.length - 1) % walls.length];
+      const next = walls[i];
+      const x = corner.x - (prev.nx + next.nx) * 0.106;
+      const z = corner.z - (prev.nz + next.nz) * 0.106;
+      pins(palette.curb, x, -0.008, z, 0.19, 0.62, 0.19);
+      pins(accent, x, 0.31, z, 0.20, 0.074, 0.20);
+      pins(0xffd478, x, 0.354, z, 0.081, 0.028, 0.081);
     }
     return group;
   });
@@ -261,15 +300,22 @@ function course(scene: T.Group, index: number) {
 
   const flagAnchor = new T.Group();
   scene.add(flagAnchor);
-  mesh(flagAnchor, new T.CylinderGeometry(0.024, 0.024, 1.53, 10), colors.yellow, 0, 0.62, 0);
-  mesh(flagAnchor, geometry.sphere, colors.yellow, 0, 1.4, 0).scale.setScalar(0.046);
+  mesh(flagAnchor, new T.CylinderGeometry(0.023, 0.032, 1.53, 12), ivory, 0, 0.62, 0);
+  const pole = paint(accent, 'glaze');
+  for (const y of [0.13, 0.46, 0.79, 1.12]) {
+    mesh(flagAnchor, new T.CylinderGeometry(0.034, 0.034, 0.164, 12), pole, 0, y, 0);
+  }
+  for (const y of [0.04, 0.75, 1.35]) {
+    mesh(flagAnchor, new T.CylinderGeometry(0.044, 0.044, 0.042, 12), gold, 0, y, 0);
+  }
+  mesh(flagAnchor, geometry.sphere, gold, 0, 1.431, 0).scale.setScalar(0.073);
   return { variants, flagAnchor, flagReady: flyCountryFlag(flagAnchor, flag, { x: 0, z: 0 }) };
 }
 
 function timberBridge(group: T.Group) {
   const water = matte(0x348e8b);
   const foam = matte(0x80c5b3);
-  const wood = [matte(0xb87942), matte(0xd69855), matte(0xc4884d)];
+  const wood = [0xb87942, 0xd69855, 0xc4884d].map((tint) => paint(tint, 'wood'));
   const x = (BRIDGE.left + BRIDGE.right) / 2;
   box(group, water, x, -0.085, (BRIDGE.top + BRIDGE.bottom) / 2,
     BRIDGE.right - BRIDGE.left, 0.04, BRIDGE.bottom - BRIDGE.top);
@@ -295,6 +341,8 @@ function timberBridge(group: T.Group) {
   for (const x of [BRIDGE.left - 0.1, BRIDGE.right + 0.1]) {
     for (const z of [BRIDGE.deckTop - 0.09, BRIDGE.deckBottom + 0.09]) {
       box(group, wood[0], x, 0.13, z, 0.12, 0.26, 0.12);
+      mesh(group, new T.CylinderGeometry(0.086, 0.086, 0.063, 10), gold, x, 0.23, z);
+      mesh(group, geometry.sphere, paint(0x13968b, 'glaze'), x, 0.286, z).scale.setScalar(0.063);
     }
   }
   return (time: number) => {
@@ -306,7 +354,7 @@ function timberBridge(group: T.Group) {
 }
 
 function colosseumArena(group: T.Group) {
-  const sand = matte(0xd7a45f);
+  const sand = paint(0xd7a45f);
   const border = matte(0xf0c68a);
   const stone = matte(0xc8a382);
   const trim = matte(0xe3c2a0);
@@ -328,6 +376,8 @@ function colosseumArena(group: T.Group) {
   for (const [index, column] of ARENA_COLUMNS.entries()) {
     const height = [0.85, 0.72, 0.49][index];
     const { x, z, radius } = column;
+    contact(group, x, 0.018, z, radius * 1.56);
+    medallion(group, x, height + 0.212, z, radius * 0.71, 0x97372d);
     mesh(group, new T.CylinderGeometry(radius, radius, 0.17, 12), trim, x, 0.085, z);
     mesh(group, new T.CylinderGeometry(radius * 0.66, radius * 0.74, height, 12), stone, x, height / 2 + 0.16, z);
     mesh(group, new T.CylinderGeometry(radius * 0.83, radius * 0.77, 0.11, 12), trim, x, height + 0.15, z);
@@ -342,7 +392,9 @@ function colosseumArena(group: T.Group) {
 function pinball(group: T.Group) {
   const base = matte(0x3f748a);
   for (const [i, bumper] of BUMPERS.entries()) {
-    const tint = matte([0xeb8b51, 0x57bdbe, 0xe5be52][i]);
+    const tint = paint([0xeb6c34, 0x1dbee7, 0xf4bb20][i], 'glaze');
+    contact(group, bumper.x, 0.011, bumper.z, bumper.radius * 1.56);
+    medallion(group, bumper.x, 0.391, bumper.z, bumper.radius * 0.55, 0x154877);
     mesh(group, new T.CylinderGeometry(bumper.radius, bumper.radius, 0.27, 20), base, bumper.x, 0.135, bumper.z);
     mesh(group, new T.CylinderGeometry(bumper.radius * 0.91, bumper.radius * 0.94, 0.13, 20), tint, bumper.x, 0.31, bumper.z);
     const ring = mesh(group, new T.TorusGeometry(bumper.radius * 0.64, 0.045, 6, 20),
@@ -360,7 +412,7 @@ function nileGate(group: T.Group) {
   const sandstone = matte(0xc39157);
   const face = matte(0xe8bc7e);
   const jade = matte(0x4b9b94);
-  const gold = matte(0xe8af52);
+
   for (const [from, to] of GATE.walls) {
     const middle = (from + to) / 2;
     box(group, sandstone, GATE.x, 0.265, middle, GATE.radius * 2, 0.53, to - from);
@@ -373,6 +425,13 @@ function nileGate(group: T.Group) {
   }
   box(group, face, GATE.x, 1.54, 0, 0.48, 0.24, 2.17);
   box(group, jade, GATE.x, 1.64, 0, 0.52, 0.15, 2.36);
+  medallion(group, GATE.x, 1.731, 0, 0.315, 0x14516b);
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 5; i++) {
+      box(group, i % 2 ? gold : face, GATE.x, 1.731, side * (0.394 + i * 0.152),
+        0.44 - i * 0.049, 0.053, 0.108).rotation.y = side * 0.27;
+    }
+  }
   const gate = new T.Group();
   gate.position.x = GATE.x;
   group.add(gate);
@@ -388,6 +447,7 @@ function greatWall(group: T.Group) {
   const marker = matte(0xc96040);
   for (const wall of WALL_SWITCHBACKS) {
     const center = (wall.from + wall.to) / 2;
+    contact(group, wall.x, 0.009, center, 0.55, (wall.to - wall.from) * 0.69);
     const length = wall.to - wall.from;
     box(group, stone, wall.x, 0.21, center, wall.radius * 2, 0.43, length);
     box(group, mortar, wall.x, 0.44, center, wall.radius * 2.08, 0.075, length + 0.04);
@@ -398,6 +458,9 @@ function greatWall(group: T.Group) {
       box(group, mortar, wall.x + wall.radius + 0.004, 0.22, z, 0.015, 0.017, 0.14);
     }
     const gapEnd = wall.x > 0 ? wall.from : wall.to;
+    mesh(group, new T.CylinderGeometry(0.069, 0.088, 0.35, 10), gold, wall.x, 0.688, gapEnd);
+    mesh(group, geometry.sphere, paint(0xf03822, 'glaze'), wall.x, 0.89, gapEnd).scale.set(0.154, 0.18, 0.154);
+    mesh(group, geometry.sphere, gold, wall.x, 1.064, gapEnd).scale.set(0.098, 0.042, 0.098);
     box(group, marker, wall.x, 0.28, gapEnd, wall.radius * 2, 0.56, 0.20);
   }
 }
@@ -413,6 +476,7 @@ function hanokGates(group: T.Group) {
     const closedWidth = gate.to - gate.from;
     const center = (gate.from + gate.to) / 2;
     for (const [from, to] of [[-3.65, gate.from], [gate.to, 3.45]]) {
+      contact(group, gate.x, 0.009, (from + to) / 2, 0.48, (to - from) * 0.71);
       box(group, plaster, gate.x, 0.21, (from + to) / 2, gate.radius * 2, 0.42, to - from);
       box(group, grey, gate.x, 0.44, (from + to) / 2, gate.radius * 2.1, 0.07, to - from);
     }
@@ -421,8 +485,14 @@ function hanokGates(group: T.Group) {
       box(group, green, gate.x, 1.04, post, 0.29, 0.09, 0.22);
     }
     box(group, green, gate.x, 1.14, center, 0.34, 0.15, closedWidth + 0.39);
+    const eaves = stamps(group, bevel(0.424, 0.091, 0.13), 15);
+    for (let i = -7; i <= 7; i++) {
+      eaves(i % 2 ? 0x255259 : 0x35737a, gate.x, 1.22 + (i/7)**4 * 0.146,
+        center + i * (closedWidth + 0.38) / 15, 0.45, 0.091, (closedWidth + 0.38) / 15);
+    }
+    mesh(group, new T.CylinderGeometry(0.162, 0.184, 0.09, 16), gold, gate.x, 1.298, center);
     const lamp = new T.MeshBasicMaterial({ color: amber });
-    mesh(group, geometry.sphere, lamp, gate.x, 1.28, center).scale.setScalar(0.101);
+    mesh(group, geometry.sphere, lamp, gate.x, 1.373, center).scale.setScalar(0.122);
 
     const shutter = new T.Group();
     shutter.position.set(gate.x, 0, center);
@@ -450,7 +520,7 @@ export function makeScene(canvas: HTMLCanvasElement) {
   scene.background = new T.Color(0x93af89);
   scene.fog = new T.Fog(0x93af89, 19, 34);
 
-  const ambient = new T.HemisphereLight(0xfff8ed, 0xaaaa9b, 2.1);
+  const ambient = new T.HemisphereLight(0xfff8ed, 0x8da7c7, 2.1);
   scene.add(ambient);
   const sun = new T.DirectionalLight(0xffeac9, 1.9);
   sun.position.set(-4.9, 10, -4);
@@ -469,12 +539,15 @@ export function makeScene(canvas: HTMLCanvasElement) {
   const ground = new T.Plane(new T.Vector3(0, 1, 0), 0);
   const setPaving = paving(scene);
   const effects = makeEffects(scene);
+  const wake = makeWake(scene);
+  const atmosphere = makeAtmosphere(scene);
   const courses = COURSES.map(() => {
     const group = new T.Group();
     scene.add(group);
     return group;
   });
   const boards = courses.map(course);
+  const animateIsland = gardenIsland(courses[0]);
   const animateScenery = courses.map(decorateCourse);
   const animateAlternate = boards.map(({ variants }, index) => decorateAlternate(variants[1], index));
   const animateKyotoPond = [decorateKyotoPond(boards[0].variants[0], 0), decorateKyotoPond(boards[0].variants[1], 1)] as const;
@@ -500,6 +573,7 @@ export function makeScene(canvas: HTMLCanvasElement) {
     variants.forEach((group, position) => { group.visible = position === layout; });
     const cup = COURSES[index].layouts[layout].cup;
     flagAnchor.position.set(cup.x, 0, cup.z);
+    halo.position.set(cup.x, 0.014, cup.z);
     const palette = palettes[index];
     const thaiNight = index === 1 && layout === 1;
     const sky = thaiNight ? 0x253e54 : palette.sky;
@@ -507,15 +581,19 @@ export function makeScene(canvas: HTMLCanvasElement) {
     (scene.background as T.Color).setHex(sky);
     (scene.fog as T.Fog).color.setHex(sky);
     ambient.color.setHex(index === 9 || thaiNight ? 0xd8ebff : 0xfff8ed);
-    ambient.intensity = index === 9 ? 1.6 : 2.1;
-    sun.color.setHex(index === 9 || thaiNight ? 0xc1e1ef : 0xffeac9);
+    ambient.intensity = thaiNight ? 1.34 : index === 9 ? 1.6 : 2.1;
+    sun.color.setHex(index === 9 || thaiNight ? 0xc1e1ef : 0xfff4df);
     sun.intensity = thaiNight ? 0.90 : index === 9 ? 1.15 : 1.9;
+    atmosphere.setSeason(index, layout);
     effects.clear();
     lastBall = null;
     for (const opponent of opponentModels) opponent.previous = null;
     slingRelease = null;
     resize();
   }
+  const halo = new T.Mesh(new T.RingGeometry(0.44, 0.476, 64).rotateX(-Math.PI / 2),
+    new T.MeshBasicMaterial({ color: 0xfff2a8, transparent: true, depthWrite: false }));
+  scene.add(halo);
   const ballMaterials = golfBallMaterials(['#d99035', '#247ab9', '#9d3a44', '#31863d', '#7144ad', '#af690e']);
   let lastBall: Point | null = null;
   let lastFrame = performance.now();
@@ -531,6 +609,7 @@ export function makeScene(canvas: HTMLCanvasElement) {
   });
   const ball = mesh(scene, geometry.sphere, ballMaterials[0], 0, BALL_RADIUS, 0);
   ball.scale.setScalar(BALL_RADIUS);
+  const lieShadow = contact(scene, 0, 0.013, 0, 0.34);
   const slice = Math.PI * 2 / SEATS.length;
   const opponentModels = SEATS.map((seat) => {
     const model = mesh(scene, geometry.sphere, ballMaterials[seat], 0, BALL_RADIUS, 0);
@@ -544,7 +623,7 @@ export function makeScene(canvas: HTMLCanvasElement) {
   type Aim = { angle: number; power: number };
   const sling = new T.Group();
   scene.add(sling);
-  const rubber = new T.MeshBasicMaterial({ color: 0x46e3c9 });
+  const rubber = new T.MeshBasicMaterial({ color: 0x65ffed });
   const bandGeometry = new T.CylinderGeometry(0.025, 0.025, 1, 7);
   const strands = [new T.Mesh(bandGeometry, rubber), new T.Mesh(bandGeometry, rubber)];
   const anchorGeometry = new T.CylinderGeometry(0.053, 0.072, 0.07, 10);
@@ -555,11 +634,11 @@ export function makeScene(canvas: HTMLCanvasElement) {
   sling.add(...strands, ...anchors, grip);
   const vertical = new T.Vector3(0, 1, 0);
   const strandVector = new T.Vector3();
-  const relaxed = new T.Color(0x46e3c9);
-  const taut = new T.Color(0xffc55c);
+  const relaxed = new T.Color(0x65ffed);
+  const taut = new T.Color(0xffac32);
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let slingRelease: { position: Point; aim: Aim; time: number } | null = null;
-  const ring = mesh(scene, new T.RingGeometry(0.25, 0.284, 32).rotateX(-Math.PI / 2), indicator, 0, 0.022, 0);
+  const ring = mesh(scene, new T.RingGeometry(0.25, 0.304, 32).rotateX(-Math.PI / 2), indicator, 0, 0.022, 0);
   ring.castShadow = false;
   const arrowShape = new T.Shape([
     new T.Vector2(-0.052, 0), new T.Vector2(0.052, 0), new T.Vector2(0.052, 0.20),
@@ -669,6 +748,14 @@ export function makeScene(canvas: HTMLCanvasElement) {
     if (activeHole === 0) animateKyotoPond[activeLayout](sceneryTime);
     if (activeHole === 1) animateThaiFestival[activeLayout](sceneryTime);
     animateScenery[activeHole]?.(sceneryTime);
+    atmosphere.update(sceneryTime);
+    flutterFlag(sceneryTime);
+    if (activeHole === 0) animateIsland(sceneryTime);
+    const pulse = Math.sin(sceneryTime * 3.4);
+    ring.scale.setScalar(aim ? 1 + aim.power * 0.25 : 1.12 + pulse * 0.09);
+    indicator.color.copy(relaxed).lerp(taut, aim?.power ?? 0);
+    halo.scale.setScalar(1 + pulse * 0.045);
+    halo.material.opacity = 0.64 + pulse * 0.22;
     const now = performance.now();
     sling.visible = false;
     if (ready && aim && aim.power >= 0.035) {
@@ -715,9 +802,13 @@ export function makeScene(canvas: HTMLCanvasElement) {
     }
     const surface = surfaceAt(position.x, position.z);
     roll(ball, lastBall, position, seat, trail && ballHeight >= BALL_RADIUS);
-    lastBall = { ...position };
     ball.position.set(position.x, surface + ballHeight, position.z);
+    wake(ball.position, now, PLAYER_COLORS[seat], !lastBall || ready || ballHeight < BALL_RADIUS
+      || Math.hypot(position.x - lastBall.x, position.z - lastBall.z) > 0.72);
+    lastBall = { ...position };
     ball.visible = ballHeight > -0.15;
+    lieShadow.visible = ballHeight >= BALL_RADIUS;
+    lieShadow.position.set(position.x, surface + 0.018, position.z);
     ring.position.set(position.x, surface + 0.022, position.z);
     ring.visible = ready;
     const angle = aim?.angle ?? COURSES[activeHole].initialAngle;
@@ -728,6 +819,7 @@ export function makeScene(canvas: HTMLCanvasElement) {
     arrow.rotation.y = -Math.PI / 2 - angle;
     guide.visible = aim !== null && aim.power > 0.025;
     if (aim && guide.visible) {
+      white.color.setHex(0xfffef6).lerp(taut, aim.power ** 3);
       const x = Math.cos(aim.angle);
       const z = Math.sin(aim.angle);
       let limit = 0.6 + aim.power * 6.7;
@@ -754,7 +846,9 @@ export function makeScene(canvas: HTMLCanvasElement) {
         }
       }
       dots.forEach((dot, index) => {
-        const distance = 0.33 + index * 0.27;
+        const distance = 0.39 + index * 0.27;
+        const wave = Math.cos(index * 0.95 - sceneryTime * 9);
+        dot.scale.setScalar(0.051 + wave * 0.014);
         dot.visible = distance <= limit;
         const px = position.x + x * distance;
         const pz = position.z + z * distance;
