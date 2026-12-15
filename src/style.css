@@ -111,6 +111,20 @@ button:hover { background: #91fff2; }
   margin: 0; padding: 7px 11px; font-size: 12px; color: #fffdf0; background: #1d2523e6;
 }
 .room-tools button:hover { background: #38443a; }
+.platform-match .room-tools {
+  position: static;
+  grid-column: 1 / -1;
+  justify-self: end;
+  margin-top: 6px;
+  pointer-events: auto;
+}
+#platform-return {
+  display: block;
+  width: fit-content;
+  margin: 12px auto 0;
+  color: var(--cyan);
+  font-size: 14px;
+}
 #lobby { color: #fffdf0; width: min(400px, calc(100% - 32px)); }
 #lobby::backdrop { background: #18261d74; }
 #lobby h2 { font-size: clamp(25px, 5vw, 36px); }

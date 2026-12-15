@@ -74,6 +74,7 @@ export async function startGame(platformSession: string | null, launchToken: str
   capacityPicker.replaceChildren(...ROOM_SIZES.map((size) => new Option(String(size))));
   if (platformMatch) {
     get('game').classList.add('platform-match');
+    scores.closest('.hud')!.append(get('room-tools'));
     get('lobby-title').textContent = 'Naka Lite match';
     get('lobby-close').textContent = 'Back to lobby';
     get('waiting-copy').textContent = 'The round starts when everyone joins.';
@@ -205,15 +206,31 @@ export async function startGame(platformSession: string | null, launchToken: str
   }
 
   function returnToPractice() {
-    if (leavingPlatform) return;
+    if (platformMatch && embedded) {
+      toPlatform({ type: 'leave' });
+      if (leavingPlatform) return;
+      leavingPlatform = true;
+      client.leave();
+      connecting = true;
+      cancelAim();
+      audio.roll(0);
+      get('lobby-title').textContent = 'Returning to the lobby';
+      waitingRoom.hidden = true;
+      lobbyStatus.textContent = 'If the lobby does not open, try Back to lobby again.';
+      if (document.referrer) {
+        const parentPage = new URL(document.referrer);
+        if (parentPage.protocol === 'https:' || parentPage.protocol === 'http:') {
+          const link = get<HTMLAnchorElement>('platform-return');
+          link.href = parentPage.href;
+          link.hidden = false;
+        }
+      }
+      showLobby();
+      return;
+    }
     client.leave();
     if (platformMatch) {
-      if (embedded) {
-        leavingPlatform = true;
-        connecting = true;
-        cancelAim();
-        toPlatform({ type: 'leave' });
-      } else location.assign(location.pathname);
+      location.assign(location.pathname);
       return;
     }
     room = null;
@@ -570,6 +587,7 @@ export async function startGame(platformSession: string | null, launchToken: str
   resetPractice();
   let last = performance.now();
   function frame(now: number) {
+    if (leavingPlatform) return;
     practiceStartedAt ??= now;
     const inPlay = room?.phase === 'playing';
     const elapsed = room ? (room.elapsedMs + (inPlay ? Math.min(now - receivedAt, 150) : 0)) / 1000
